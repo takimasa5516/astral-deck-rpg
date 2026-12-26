@@ -80,7 +80,8 @@ export function spinPlayerActionSlot(
   cardKind: CardKind,
   save: SaveData,
   rushActive: boolean,
-  forceRedOrHigher = false
+  forceRedOrHigher = false,
+  forceReachPair = false
 ): PlayerSlotSpinResult {
   const species = MONSTER_SPECIES[save.partner.speciesId] ?? MONSTER_SPECIES.fire_1;
   const passives = save.partner.passiveIds;
@@ -119,7 +120,10 @@ export function spinPlayerActionSlot(
 
   let t2 = pickWeightedTier(weights);
   const reachAssist = 0.24 + starLuckLv * 0.04;
-  if (t1 >= 3 && Math.random() < reachAssist) {
+  if (forceReachPair) {
+    if (t1 < 2) t1 = 2;
+    t2 = t1;
+  } else if (t1 >= 3 && Math.random() < reachAssist) {
     t2 = t1;
   }
   const isReach = t1 === t2 && t1 >= 2;

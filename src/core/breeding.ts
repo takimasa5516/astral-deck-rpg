@@ -304,6 +304,20 @@ export function upgradeStarTreeNode(save: SaveData, nodeId: string): SaveData {
   };
 }
 
+/** 相棒のニックネームを変更 */
+export function renamePartner(save: SaveData, rawName: string): SaveData {
+  const trimmed = rawName.trim().slice(0, 14);
+  if (!trimmed) return save;
+  const updatedPartner = { ...save.partner, nickname: trimmed };
+  return {
+    ...save,
+    partner: updatedPartner,
+    compendium: save.compendium[updatedPartner.speciesId]
+      ? { ...save.compendium, [updatedPartner.speciesId]: updatedPartner }
+      : save.compendium,
+  };
+}
+
 /** ★核心キーストーン（1枠のみ有効）の装備切り替え */
 export function equipKeystone(save: SaveData, keystoneId: string | null): SaveData {
   if (keystoneId === null) {

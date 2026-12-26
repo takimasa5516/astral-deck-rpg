@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, BookMarked, Sparkles, Repeat, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  BookMarked,
+  Sparkles,
+  Repeat,
+  Trash2,
+  Lock,
+  Unlock,
+} from 'lucide-react';
 import { MONSTER_SPECIES, VARIANT_INFO } from '../core/data/monsters';
 import { PASSIVE_SKILLS } from '../core/data/skills';
 import {
@@ -16,6 +24,7 @@ interface FusionAltarTabProps {
   onRegisterPartnerToCompendium: () => void;
   onSummonFromCompendium: (speciesId: string) => void;
   onSwapPartnerWithStock: (stockIndex: number) => void;
+  onToggleLockStock: (stockIndex: number) => void;
   onReleaseStock: (stockIndex: number) => void;
 }
 
@@ -25,18 +34,26 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
   onRegisterPartnerToCompendium,
   onSummonFromCompendium,
   onSwapPartnerWithStock,
+  onToggleLockStock,
   onReleaseStock,
 }) => {
   const [subMode, setSubMode] = useState<'fusion' | 'compendium' | 'stock'>('fusion');
   const [selectedStockIdx, setSelectedStockIdx] = useState<number>(0);
   const [pickedSkills, setPickedSkills] = useState<string[]>([]);
 
-  const matB = save.stockMonsters[selectedStockIdx] ?? save.stockMonsters[0] ?? null;
-  const effectiveIdx = save.stockMonsters[selectedStockIdx] ? selectedStockIdx : 0;
+  // ロックされていない控えのインデックスを優先選択
+  const firstUnlockedIdx = save.stockMonsters.findIndex((m) => !m.locked);
+  const effectiveIdx =
+    save.stockMonsters[selectedStockIdx] && !save.stockMonsters[selectedStockIdx].locked
+      ? selectedStockIdx
+      : firstUnlockedIdx >= 0
+        ? firstUnlockedIdx
+        : 0;
+  const matB = save.stockMonsters[effectiveIdx] ?? null;
+  const canFuseMatB = Boolean(matB && !matB.locked);
 
-  const preview = matB ? previewTwoBodyFusion(save.partner, matB, save) : null;
+  const preview = canFuseMatB && matB ? previewTwoBodyFusion(save.partner, matB, save) : null;
 
-  // 素材変更時に継承スキル初期選択を自動セット
   useEffect(() => {
     if (!preview) {
       setPickedSkills([]);
@@ -56,7 +73,6 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
     } else if (pickedSkills.length < preview.maxSelectablePassives) {
       setPickedSkills([...pickedSkills, skillId]);
     } else {
-      // 上限時は一番古い選択を入れ替え
       setPickedSkills([...pickedSkills.slice(1), skillId]);
     }
   };
@@ -66,7 +82,6 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
 
   return (
     <div className="space-y-3">
-      {/* 🚨 星脈合体警報バナー */}
       {save.fusionAlarm && (
         <div className="rounded-2xl border-2 border-rose-400 bg-gradient-to-r from-rose-950/90 via-red-900/75 to-rose-950/90 p-3 shadow-[0_0_18px_rgba(244,63,94,0.5)] animate-pulse">
           <div className="flex items-center gap-2 text-xs font-black text-rose-200">
@@ -79,7 +94,6 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
         </div>
       )}
 
-      {/* サブメニュー切り替え */}
       <div className="grid grid-cols-3 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/80 p-1">
         {[
           { id: 'fusion' as const, label: '🔮 二身合体' },
@@ -104,33 +118,34 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
       {/* ===== 1. 二身合体ビュー ===== */}
       {subMode === 'fusion' && (
         <div className="space-y-3">
-          {save.stockMonsters.length === 0 ? (
+          {save.stockMonsters.length === 0 || firstUnlockedIdx < 0 ? (
             <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-5 text-center space-y-2">
               <div className="text-sm font-black text-slate-200">
-                合体素材となる控え星霊がいません
+                {save.stockMonsters.length === 0
+                  ? '合体素材となる控え星霊がいません'
+                  : 'すべての控え星霊が🔒ロック保護されています'}
               </div>
               <p className="text-xs text-slate-400">
-                ダンジョンで敵を倒して野生星霊と契約するか、「📖全書」からの再召喚・「商店」での新規契約で控えを増やしましょう！
+                ダンジョン討伐・「📖全書」再召喚・「商店」での契約で素材を用意するか、「📦控え」でロックを解除してください。
               </p>
             </div>
           ) : (
             <>
-              {/* 素材A（相棒） × 素材B（控え選択） */}
               <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3.5 space-y-3">
                 <div className="text-xs font-bold text-slate-300">
                   ① 掛け合わせる控え星霊（素材2）を選択
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
-                  {/* 素材1：現在のメイン相棒 */}
                   <div className="rounded-xl border border-amber-400/50 bg-slate-950/80 p-2.5">
                     <div className="text-[10px] font-black text-amber-300">素材1（現在の相棒）</div>
-                    <div className="mt-1 flex items-center gap-2">
+                    <div className="mt-1.5 flex items-center gap-2">
                       <MonsterSprite
+                        speciesId={partnerSp.id}
                         family={partnerSp.family}
                         stage={partnerSp.stage}
                         variant={save.partner.variant}
-                        size={42}
+                        size={46}
                       />
                       <div className="min-w-0">
                         <div className="text-xs font-black text-white truncate">
@@ -143,16 +158,16 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
                     </div>
                   </div>
 
-                  {/* 素材2：選択中の控え */}
                   {matB && (
                     <div className="rounded-xl border border-purple-400/60 bg-purple-950/25 p-2.5">
                       <div className="text-[10px] font-black text-purple-300">素材2（選択中の控え）</div>
-                      <div className="mt-1 flex items-center gap-2">
+                      <div className="mt-1.5 flex items-center gap-2">
                         <MonsterSprite
+                          speciesId={matB.speciesId}
                           family={(MONSTER_SPECIES[matB.speciesId] ?? partnerSp).family}
                           stage={(MONSTER_SPECIES[matB.speciesId] ?? partnerSp).stage}
                           variant={matB.variant}
-                          size={42}
+                          size={46}
                         />
                         <div className="min-w-0">
                           <div className="text-xs font-black text-white truncate">
@@ -167,21 +182,24 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
                   )}
                 </div>
 
-                {/* 控えリスト横選択 */}
                 <div className="flex flex-wrap gap-1.5">
                   {save.stockMonsters.map((sm, idx) => {
-                    const active = idx === effectiveIdx;
+                    const active = idx === effectiveIdx && !sm.locked;
                     return (
                       <button
                         key={sm.instanceId}
                         type="button"
+                        disabled={Boolean(sm.locked)}
                         onClick={() => setSelectedStockIdx(idx)}
                         className={`min-h-[36px] rounded-lg border px-2.5 py-1 text-xs font-bold transition ${
-                          active
-                            ? 'border-purple-400 bg-purple-500/25 text-purple-100'
-                            : 'border-slate-700 bg-slate-800 text-slate-300'
+                          sm.locked
+                            ? 'border-slate-800 bg-slate-950/50 text-slate-500 cursor-not-allowed'
+                            : active
+                              ? 'border-purple-400 bg-purple-500/25 text-purple-100'
+                              : 'border-slate-700 bg-slate-800 text-slate-300'
                         }`}
                       >
+                        {sm.locked ? '🔒 ' : ''}
                         {sm.nickname} Lv.{sm.level} [{sm.grade}]
                       </button>
                     );
@@ -189,7 +207,6 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
                 </div>
               </div>
 
-              {/* ② スキル選択継承パネル */}
               {preview && (
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between">
@@ -245,7 +262,6 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
                 </div>
               )}
 
-              {/* ③ 合体結果プレビュー ＆ 実行ボタン */}
               {preview && (
                 <div className="rounded-2xl border border-purple-400/50 bg-gradient-to-b from-purple-950/40 to-slate-900 p-4 space-y-3">
                   <div className="flex items-center justify-between">
@@ -265,9 +281,10 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
 
                   <div className="flex items-center gap-3">
                     <MonsterSprite
+                      speciesId={preview.resultSpecies.id}
                       family={preview.resultSpecies.family}
                       stage={preview.resultSpecies.stage}
-                      size={68}
+                      size={72}
                     />
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
@@ -319,7 +336,7 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
             <div>
               <div className="text-xs font-black text-amber-200">現在の相棒を全書に上書き登録</div>
               <div className="text-[11px] text-slate-400">
-                現在のレベル・グレード・所持パッシブを保存します
+                現在のニックネーム・レベル・所持パッシブを保存します
               </div>
             </div>
             <button
@@ -345,10 +362,11 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     <MonsterSprite
+                      speciesId={sp.id}
                       family={sp.family}
                       stage={sp.stage}
                       variant={mon.variant}
-                      size={48}
+                      size={52}
                     />
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap">
@@ -396,7 +414,7 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
         </div>
       )}
 
-      {/* ===== 3. 控えストック管理ビュー ===== */}
+      {/* ===== 3. 控えストック管理ビュー（保護ロック機能付き） ===== */}
       {subMode === 'stock' && (
         <div className="space-y-2.5">
           {save.stockMonsters.length === 0 ? (
@@ -409,18 +427,20 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
               return (
                 <div
                   key={mon.instanceId}
-                  className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3 space-y-2"
+                  className="rounded-2xl border border-slate-800 bg-slate-900/90 p-3 space-y-2.5"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <MonsterSprite
+                        speciesId={sp.id}
                         family={sp.family}
                         stage={sp.stage}
                         variant={mon.variant}
-                        size={48}
+                        size={52}
                       />
                       <div className="min-w-0">
                         <div className="text-sm font-black text-white truncate">
+                          {mon.locked ? '🔒 ' : ''}
                           {mon.nickname}{' '}
                           <span className="text-xs text-amber-300">
                             Lv.{mon.level} [{mon.grade}] Gen.{mon.generation}
@@ -438,6 +458,20 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
                         </div>
                       </div>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onToggleLockStock(idx)}
+                      className={`shrink-0 min-h-[36px] inline-flex items-center gap-1 rounded-lg border px-2.5 text-xs font-bold ${
+                        mon.locked
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                          : 'border-slate-700 bg-slate-800 text-slate-300'
+                      }`}
+                      title="合体素材・還魂からの保護ロック切替"
+                    >
+                      {mon.locked ? <Lock className="h-3.5 w-3.5" /> : <Unlock className="h-3.5 w-3.5" />}
+                      {mon.locked ? '保護中' : 'ロック'}
+                    </button>
                   </div>
 
                   <div className="grid grid-cols-2 gap-2">
@@ -451,11 +485,12 @@ export const FusionAltarTab: React.FC<FusionAltarTabProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={Boolean(mon.locked)}
                       onClick={() => onReleaseStock(idx)}
-                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold text-slate-300"
+                      className="min-h-[38px] inline-flex items-center justify-center gap-1 rounded-xl border border-slate-700 bg-slate-800 text-xs font-bold text-slate-300 disabled:opacity-40"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      還魂（ソウル獲得）
+                      {mon.locked ? 'ロック中' : '還魂（ソウル獲得）'}
                     </button>
                   </div>
                 </div>

@@ -219,13 +219,26 @@ export function summonFromCompendium(
   };
 }
 
-/** 控えストックの個体とお別れして魔導ソウルに変換 */
+/** 控えストックのロック状態を切り替え（誤合体・誤還魂防止） */
+export function toggleStockMonsterLock(
+  save: SaveData,
+  stockIndex: number
+): SaveData {
+  const target = save.stockMonsters[stockIndex];
+  if (!target) return save;
+  const nextStock = save.stockMonsters.map((m, i) =>
+    i === stockIndex ? { ...m, locked: !m.locked } : m
+  );
+  return { ...save, stockMonsters: nextStock };
+}
+
+/** 控えストックの個体とお別れして魔導ソウルに変換（ロック中は保護） */
 export function releaseStockMonster(
   save: SaveData,
   stockIndex: number
 ): { save: SaveData; gainedSouls: number } {
   const target = save.stockMonsters[stockIndex];
-  if (!target) return { save, gainedSouls: 0 };
+  if (!target || target.locked) return { save, gainedSouls: 0 };
   const sp = MONSTER_SPECIES[target.speciesId] ?? MONSTER_SPECIES.fire_1;
   const gainedSouls = 5 + sp.stage * 3 + Math.floor(target.level / 2);
 
@@ -249,7 +262,7 @@ export function executeTwoBodyFusion(
   selectedPassiveIds: string[]
 ): { save: SaveData; report: FusionResultReport | null } {
   const matB = save.stockMonsters[stockIndex];
-  if (!matB) return { save, report: null };
+  if (!matB || matB.locked) return { save, report: null };
 
   const monA = save.partner;
   const preview = previewTwoBodyFusion(monA, matB, save);

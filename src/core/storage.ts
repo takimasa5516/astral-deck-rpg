@@ -57,6 +57,8 @@ export function createInitialSave(): SaveData {
     settings: {
       volume: 0.6,
       muted: false,
+      bgmVolume: 0.28,
+      bgmMuted: false,
       reducedMotion: false,
       speedMultiplier: 1,
       hyperSlotSpeed: false,

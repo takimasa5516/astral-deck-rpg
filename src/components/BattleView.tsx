@@ -13,13 +13,18 @@ import {
   Trash2,
   AlertTriangle,
   FastForward,
+  Layers,
 } from 'lucide-react';
 import {
-  ALTAR_CHOICES,
   CampfireAction,
   previewCardSummary,
 } from '../core/battle';
-import { CARDS, resolveCardDef } from '../core/data/cards';
+import {
+  CARDS,
+  getEffectiveCardCost,
+  resolveCardDef,
+} from '../core/data/cards';
+import { ALTAR_EVENTS } from '../core/data/events';
 import { VARIANT_INFO } from '../core/data/monsters';
 import { PASSIVE_SKILLS, STAR_TREE_NODES } from '../core/data/skills';
 import { computePartnerStats } from '../core/breeding';
@@ -29,7 +34,8 @@ import {
   RouteNodeType,
   SaveData,
 } from '../core/types';
-import { MonsterSprite } from './MonsterSprite';
+import { BattleInspectorModal } from './BattleInspectorModal';
+import { EnemySprite, MonsterSprite } from './MonsterSprite';
 import { SlotMachineCabinet } from './SlotMachineCabinet';
 import { soundEngine } from '../utils/audio';
 
@@ -80,9 +86,14 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const [cutinKind, setCutinKind] = useState<'rush' | 'jackpot' | 'break'>('rush');
   const [blackoutFreeze, setBlackoutFreeze] = useState(false);
   const [shakeScreen, setShakeScreen] = useState(false);
+  const [partnerJumping, setPartnerJumping] = useState(false);
+  const [enemyDamagedAnim, setEnemyDamagedAnim] = useState(false);
   const [popup, setPopup] = useState<DopaminePopup | null>(null);
   const [copiedShare, setCopiedShare] = useState(false);
   const [campMode, setCampMode] = useState<'menu' | 'upgrade' | 'remove'>('menu');
+  const [inspectorTab, setInspectorTab] = useState<'draw' | 'discard' | 'skills' | null>(
+    null
+  );
 
   const variantInfo = VARIANT_INFO[save.partner.variant ?? 'normal'];
   const activeKeystone = STAR_TREE_NODES.find((n) => n.id === save.activeKeystoneId);
@@ -92,7 +103,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
     setCampMode('menu');
   }, [run.floor, run.phase]);
 
-  // ドパガキ演出トリガー：カード発動スロット結果・フリーズ・紙吹雪・シェイク・特大ポップアップ
+  // カード発動時のアニメーション＆ドパガキ演出
   useEffect(() => {
     if (!lastActionFeedback) return;
     const { id, dealtDamage, gainedBlock, slotResult, perfectBreak } = lastActionFeedback;
@@ -107,7 +118,14 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
     if (!slotResult) return;
 
-    // 虹または777揃い時はパチスロ風ブラックアウトフリーズ演出！
+    // 相棒がぴょんっと跳ね、ダメージを与えたら敵イラストが揺れる！
+    setPartnerJumping(true);
+    window.setTimeout(() => setPartnerJumping(false), 360);
+    if (dealtDamage > 0) {
+      setEnemyDamagedAnim(true);
+      window.setTimeout(() => setEnemyDamagedAnim(false), 360);
+    }
+
     if (slotResult.isFreeze && !save.settings.reducedMotion) {
       setBlackoutFreeze(true);
       window.setTimeout(() => {
@@ -162,7 +180,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
     return () => window.clearTimeout(popTimer);
   }, [lastActionFeedback, save.settings.reducedMotion]);
 
-  // 覚醒RUSH突入時のカットイン
   useEffect(() => {
     if (run.rushTurnsLeft > 0 && run.turn > 0 && run.lastActionLog.includes('覚醒RUSH突入')) {
       setCutinKind('rush');
@@ -184,7 +201,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
   // PCキーボードショートカット
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (run.phase !== 'player') return;
+      if (run.phase !== 'player' || inspectorTab !== null) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       if (e.key >= '1' && e.key <= '6') {
         const idx = Number(e.key) - 1;
@@ -199,7 +216,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [run.phase, run.hand.length, onPlayCard, onEndTurn]);
+  }, [run.phase, run.hand.length, inspectorTab, onPlayCard, onEndTurn]);
 
   const handleShareResult = async () => {
     const status =
@@ -221,26 +238,33 @@ export const BattleView: React.FC<BattleViewProps> = ({
     }
   };
 
-  // 共通ヘッダー（階層バー＋⚡爆速スロット切替＋帰還）
+  // 共通ヘッダー（山札タップ確認・爆速切替・帰還）
   const TopProgressHeader = (
     <div className="space-y-1.5 rounded-xl border border-slate-800 bg-slate-900/85 px-3 py-2">
       <div className="flex items-center justify-between gap-1.5">
-        <div className="flex items-center gap-2 text-xs font-bold">
+        <div className="flex items-center gap-1.5 text-xs font-bold flex-wrap">
           <span className="text-amber-300">
             {run.floor}/{run.maxFloors}F
           </span>
           <span className="text-emerald-300">
             HP {run.hp}/{run.maxHp}
           </span>
-          <span className="text-slate-400">山札 {run.deck.length}</span>
+          <button
+            type="button"
+            onClick={() => setInspectorTab('draw')}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-0.5 text-[11px] font-bold text-sky-200 hover:border-sky-400"
+          >
+            <Layers className="h-3 w-3" />
+            山札 {run.drawPile.length} / 捨 {run.discardPile.length}
+          </button>
           {run.capturedMonsters.length > 0 && (
             <span className="rounded bg-purple-500/25 px-1.5 py-0.5 text-[10px] text-purple-200">
-              🥚契約+{run.capturedMonsters.length}
+              🥚+{run.capturedMonsters.length}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={onToggleHyperSpeed}
@@ -249,10 +273,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 ? 'border-amber-400 bg-amber-400/25 text-amber-200'
                 : 'border-slate-700 bg-slate-800 text-slate-300'
             }`}
-            title="スロットの回転スピードを爆速化します"
           >
             <FastForward className="h-3.5 w-3.5" />
-            {hyperSpeed ? '爆速ON' : '通常速度'}
+            {hyperSpeed ? '爆速ON' : '通常'}
           </button>
 
           <button
@@ -301,9 +324,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         <div className="rounded-2xl border border-emerald-500/40 bg-emerald-950/30 p-4 text-center">
           <div className="text-xs font-bold tracking-wider text-emerald-300">BATTLE CLEAR</div>
           <h2 className="mt-1 text-xl font-black text-white">{run.floor}F 突破！</h2>
-          <p className="mt-1 text-xs text-slate-300">
-            デッキに加えるカードを1枚選ぶか、見送って小回復（デッキ圧縮維持も有効）
-          </p>
+          <p className="mt-1 text-xs text-slate-300">{run.lastActionLog}</p>
         </div>
 
         <div className="grid gap-2.5">
@@ -342,6 +363,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
         >
           カードを追加せずHP+3回復（現在 {run.hp}/{run.maxHp}）
         </button>
+
+        {inspectorTab && (
+          <BattleInspectorModal
+            run={run}
+            save={save}
+            initialTab={inspectorTab}
+            onClose={() => setInspectorTab(null)}
+          />
+        )}
       </div>
     );
   }
@@ -392,6 +422,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
             );
           })}
         </div>
+
+        {inspectorTab && (
+          <BattleInspectorModal
+            run={run}
+            save={save}
+            initialTab={inspectorTab}
+            onClose={() => setInspectorTab(null)}
+          />
+        )}
       </div>
     );
   }
@@ -546,22 +585,25 @@ export const BattleView: React.FC<BattleViewProps> = ({
     );
   }
 
-  // ===== 4. 星の祭壇イベント画面 =====
+  // ===== 4. ランダム5種バリエーション対応 イベント画面 =====
   if (run.phase === 'altar') {
+    const eventDef =
+      ALTAR_EVENTS[run.currentAltarEventId ?? 'blood_altar'] ?? ALTAR_EVENTS.blood_altar;
+
     return (
       <div className="flex flex-1 flex-col justify-between p-3.5 safe-bottom gap-3">
         {TopProgressHeader}
 
         <div className="rounded-2xl border border-purple-400/50 bg-gradient-to-b from-purple-950/45 to-slate-900 p-4 text-center">
           <Sparkles className="mx-auto h-7 w-7 text-purple-300" />
-          <h2 className="mt-1 text-lg font-black text-white">古の星の祭壇（{run.floor}F）</h2>
-          <p className="mt-1 text-xs text-slate-300">
-            神秘の光を放つ祭壇がある。代償を捧げて力を得るか、平穏を祈るか…
-          </p>
+          <h2 className="mt-1 text-lg font-black text-white">
+            {eventDef.title}（{run.floor}F）
+          </h2>
+          <p className="mt-1 text-xs text-slate-300">{eventDef.description}</p>
         </div>
 
         <div className="flex-1 flex flex-col justify-center gap-3">
-          {ALTAR_CHOICES.map((ch) => (
+          {eventDef.choices.map((ch) => (
             <button
               key={ch.id}
               type="button"
@@ -620,15 +662,16 @@ export const BattleView: React.FC<BattleViewProps> = ({
               ? isChampWin
                 ? '拠点へ帰還すると【星詠みマスター（殿堂入り）】が記録されます！'
                 : '見事な戦術と引きで試練を制覇しました！'
-              : `${run.lastActionLog}（ここまでの獲得報酬はすべて拠点へ持ち帰れます）`}
+              : `${run.lastActionLog}（ここまでの獲得報酬・契約星霊はすべて持ち帰れます）`}
           </p>
 
           <div className="my-4 flex justify-center">
             <MonsterSprite
+              speciesId={species.id}
               family={species.family}
               stage={species.stage}
               variant={save.partner.variant}
-              size={96}
+              size={100}
               rushActive={isWin}
             />
           </div>
@@ -647,8 +690,10 @@ export const BattleView: React.FC<BattleViewProps> = ({
               <div className="text-lg font-black text-cyan-300">+{run.earnedStones} 個</div>
             </div>
             <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-3">
-              <div className="text-[11px] text-slate-400">魔導ソウル</div>
-              <div className="text-lg font-black text-purple-300">+{run.earnedSouls}</div>
+              <div className="text-[11px] text-slate-400">魔導ソウル / 契約星霊</div>
+              <div className="text-lg font-black text-purple-300">
+                +{run.earnedSouls} / 🥚{run.capturedMonsters.length}体
+              </div>
             </div>
           </div>
 
@@ -674,7 +719,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
     );
   }
 
-  // ===== 6. 通常バトル画面（デュアル3連スロット・ドパガキ仕様！） =====
+  // ===== 6. 通常バトル画面（敵イラスト＋相棒イラスト＋デュアルスロット！） =====
   const enemyHpPct = Math.max(0, Math.min(100, (run.enemy.hp / run.enemy.maxHp) * 100));
   const playerHpPct = Math.max(0, Math.min(100, (run.hp / run.maxHp) * 100));
   const isRush = run.rushTurnsLeft > 0;
@@ -685,7 +730,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
         shakeScreen ? 'animate-impact-shake' : ''
       }`}
     >
-      {/* パチスロ風ブラックアウト・フリーズ暗転レイヤー */}
       {blackoutFreeze && (
         <div className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/95">
           <div className="text-xl font-black tracking-widest text-white animate-pulse">
@@ -694,7 +738,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
         </div>
       )}
 
-      {/* 特大カットインバナー */}
       {cutinText && (
         <div className="pointer-events-none fixed inset-x-0 top-16 z-40 flex justify-center px-3">
           <div
@@ -711,7 +754,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
         </div>
       )}
 
-      {/* ドパガキ・フローティング数値ポップアップ */}
       {popup && (
         <div
           key={popup.id}
@@ -740,7 +782,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
       {TopProgressHeader}
 
-      {/* ===== 上段：エネミー ＆ エネミー3連脅威スロット筐体 ===== */}
+      {/* ===== 上段：エネミーイラスト ＆ エネミー3連脅威スロット筐体 ===== */}
       <div
         className={`rounded-2xl border p-2.5 space-y-2 transition-all ${
           run.enemy.isChampion
@@ -750,52 +792,69 @@ export const BattleView: React.FC<BattleViewProps> = ({
               : 'border-slate-800 bg-slate-900/85'
         }`}
       >
-        <div className="flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5">
-              {run.enemy.isChampion && <Crown className="h-4 w-4 text-amber-300 shrink-0" />}
-              <span className="text-sm font-black text-white truncate">{run.enemy.name}</span>
-            </div>
-            <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-xs font-semibold text-slate-300">
-              <span>
-                HP {run.enemy.hp}/{run.enemy.maxHp}
-              </span>
-              {run.enemy.block > 0 && (
-                <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
-                  <Shield className="h-3 w-3" /> {run.enemy.block}
-                </span>
-              )}
-              {run.enemy.strength > 0 && (
-                <span className="rounded bg-orange-500/20 px-1.5 py-0.5 text-[10px] font-bold text-orange-300">
-                  💪+{run.enemy.strength}
-                </span>
-              )}
-            </div>
-          </div>
-
-          <div
-            className={`shrink-0 rounded-xl border px-2.5 py-1 text-right ${
-              run.enemy.intent.isDanger
-                ? 'border-rose-400 bg-rose-950/90 shadow-[0_0_12px_rgba(244,63,94,0.45)]'
-                : 'border-slate-700 bg-slate-950/80'
-            }`}
-          >
-            <div className="flex items-center justify-end gap-1 text-[10px] font-bold text-rose-300">
-              {run.enemy.intent.isDanger && <AlertTriangle className="h-3 w-3 text-amber-300" />}
-              <span>敵スロット予告</span>
-            </div>
-            <div className="text-xs font-black text-white">{run.enemy.intent.label}</div>
-          </div>
-        </div>
-
-        <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800">
-          <div
-            className="h-full rounded-full bg-gradient-to-r from-rose-500 to-orange-400 transition-all duration-300"
-            style={{ width: `${enemyHpPct}%` }}
+        <div className="flex items-center gap-2.5">
+          <EnemySprite
+            enemyId={run.enemy.defId}
+            isBoss={run.enemy.isBoss}
+            isChampion={run.enemy.isChampion}
+            size={60}
+            damaged={enemyDamagedAnim}
           />
+
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1">
+                  {run.enemy.isChampion && (
+                    <Crown className="h-3.5 w-3.5 text-amber-300 shrink-0" />
+                  )}
+                  <span className="text-sm font-black text-white truncate">
+                    {run.enemy.name}
+                  </span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-xs font-semibold text-slate-300">
+                  <span>
+                    HP {run.enemy.hp}/{run.enemy.maxHp}
+                  </span>
+                  {run.enemy.block > 0 && (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                      <Shield className="h-3 w-3" /> {run.enemy.block}
+                    </span>
+                  )}
+                  {run.enemy.strength > 0 && (
+                    <span className="rounded bg-orange-500/20 px-1.5 py-0.5 text-[10px] font-bold text-orange-300">
+                      💪+{run.enemy.strength}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div
+                className={`shrink-0 rounded-xl border px-2.5 py-1 text-right ${
+                  run.enemy.intent.isDanger
+                    ? 'border-rose-400 bg-rose-950/90 shadow-[0_0_12px_rgba(244,63,94,0.45)]'
+                    : 'border-slate-700 bg-slate-950/80'
+                }`}
+              >
+                <div className="flex items-center justify-end gap-1 text-[10px] font-bold text-rose-300">
+                  {run.enemy.intent.isDanger && (
+                    <AlertTriangle className="h-3 w-3 text-amber-300" />
+                  )}
+                  <span>敵予告</span>
+                </div>
+                <div className="text-xs font-black text-white">{run.enemy.intent.label}</div>
+              </div>
+            </div>
+
+            <div className="mt-1.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-rose-500 to-orange-400 transition-all duration-300"
+                style={{ width: `${enemyHpPct}%` }}
+              />
+            </div>
+          </div>
         </div>
 
-        {/* 敵の3連脅威スロット */}
         {run.lastEnemySlot && (
           <SlotMachineCabinet
             mode="enemy"
@@ -809,7 +868,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
         )}
       </div>
 
-      {/* ===== 中段：相棒モンスター ＆ プレイヤー3連ドパガキスロット筐体 ===== */}
+      {/* ===== 中段：相棒モンスターイラスト ＆ プレイヤー3連ドパガキスロット筐体 ===== */}
       <div
         className={`rounded-2xl border p-2.5 space-y-2 transition-all ${
           isRush
@@ -819,11 +878,13 @@ export const BattleView: React.FC<BattleViewProps> = ({
       >
         <div className="flex items-center gap-2.5">
           <MonsterSprite
+            speciesId={species.id}
             family={species.family}
             stage={species.stage}
             variant={save.partner.variant}
-            size={56}
+            size={62}
             rushActive={isRush}
+            jumping={partnerJumping}
           />
           <div className="flex-1 min-w-0">
             <div className="flex items-center justify-between gap-1">
@@ -855,7 +916,6 @@ export const BattleView: React.FC<BattleViewProps> = ({
               />
             </div>
 
-            {/* ターン開始時の相棒ミニ支援ダイス＆パッシブバッジ */}
             <div className="mt-1.5 flex items-center justify-between gap-1 text-[10px] text-slate-300">
               <div className="flex items-center gap-1 truncate">
                 {run.rolledDice.map((d, i) => (
@@ -870,12 +930,18 @@ export const BattleView: React.FC<BattleViewProps> = ({
               </div>
               {run.revengeReady && (
                 <span className="shrink-0 rounded bg-rose-500/30 border border-rose-400 px-1.5 py-0.5 font-black text-rose-200 animate-pulse">
-                  🔥次カード赤確定!
+                  🔥次赤確定!
                 </span>
               )}
             </div>
 
-            <div className="mt-1 flex flex-wrap gap-1">
+            {/* タップでスキル詳細シートが開くパッシブバッジバー */}
+            <button
+              type="button"
+              onClick={() => setInspectorTab('skills')}
+              className="mt-1 flex flex-wrap items-center gap-1 text-left"
+              title="タップで発動中スキルの効果詳細を表示"
+            >
               {activeKeystone && (
                 <span className="rounded bg-amber-500/20 border border-amber-400/50 px-1.5 py-0.5 text-[9px] font-black text-amber-200">
                   {activeKeystone.name}
@@ -887,18 +953,17 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 return (
                   <span
                     key={pid}
-                    title={sk.shortDesc}
                     className="rounded bg-purple-500/20 px-1.5 py-0.5 text-[9px] font-bold text-purple-200"
                   >
                     {sk.name}
                   </span>
                 );
               })}
-            </div>
+              <span className="text-[9px] text-slate-400 underline">詳細</span>
+            </button>
           </div>
         </div>
 
-        {/* プレイヤーの3連アクションスロット筐体 */}
         <SlotMachineCabinet
           mode="player"
           spinId={run.lastPlayerSlot?.spinId ?? 0}
@@ -938,11 +1003,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
           </div>
         </div>
 
-        {/* 手札カード（タップでスロット連動発動！） */}
         <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
           {run.hand.map((dc, idx) => {
             const card = resolveCardDef(dc.cardId, dc.upgraded);
-            const canUse = run.ap >= card.cost;
+            const effCost = getEffectiveCardCost(card, isRush);
+            const isDiscounted = effCost < card.cost;
+            const canUse = run.ap >= effCost;
             const liveSummary = previewCardSummary(run, save, dc);
             const kindStyle =
               card.kind === 'attack'
@@ -971,8 +1037,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
                   >
                     {card.name}
                   </span>
-                  <span className="shrink-0 rounded-md bg-slate-950/90 px-1.5 py-0.5 text-[11px] font-black text-amber-300">
-                    {card.cost}
+                  <span
+                    className={`shrink-0 rounded-md bg-slate-950/90 px-1.5 py-0.5 text-[11px] font-black ${
+                      isDiscounted ? 'text-emerald-300 ring-1 ring-emerald-400' : 'text-amber-300'
+                    }`}
+                  >
+                    {effCost}
                   </span>
                 </div>
                 <div className="mt-1 text-xs font-bold text-amber-200">{liveSummary}</div>
@@ -990,6 +1060,15 @@ export const BattleView: React.FC<BattleViewProps> = ({
           ターン終了（敵スロット行動へ）
         </button>
       </div>
+
+      {inspectorTab && (
+        <BattleInspectorModal
+          run={run}
+          save={save}
+          initialTab={inspectorTab}
+          onClose={() => setInspectorTab(null)}
+        />
+      )}
     </div>
   );
 };

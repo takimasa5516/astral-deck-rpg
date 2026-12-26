@@ -1,5 +1,13 @@
 import React, { useState } from 'react';
-import { Volume2, VolumeX, X, Download, Upload, RotateCcw } from 'lucide-react';
+import {
+  Volume2,
+  VolumeX,
+  Music,
+  X,
+  Download,
+  Upload,
+  RotateCcw,
+} from 'lucide-react';
 import { GameSettings, SaveData } from '../core/types';
 import { exportSaveJson } from '../core/storage';
 
@@ -21,6 +29,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [importText, setImportText] = useState('');
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const { settings } = save;
+  const bgmVol = settings.bgmVolume ?? 0.28;
+  const bgmMuted = Boolean(settings.bgmMuted);
 
   const handleCopyExport = async () => {
     const json = exportSaveJson(save);
@@ -60,16 +70,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="mt-4 space-y-5">
-          {/* サウンド設定 */}
+          {/* 効果音（SE）設定 */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-sm font-semibold text-slate-200">効果音（SE）音量</span>
               <button
                 type="button"
                 onClick={() => onUpdateSettings({ ...settings, muted: !settings.muted })}
-                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-semibold text-slate-200"
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-semibold text-slate-200"
               >
-                {settings.muted ? <VolumeX className="h-4 w-4 text-rose-400" /> : <Volume2 className="h-4 w-4 text-emerald-400" />}
+                {settings.muted ? (
+                  <VolumeX className="h-4 w-4 text-rose-400" />
+                ) : (
+                  <Volume2 className="h-4 w-4 text-emerald-400" />
+                )}
                 {settings.muted ? 'ミュート中' : `${Math.round(settings.volume * 100)}%`}
               </button>
             </div>
@@ -89,11 +103,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             />
           </div>
 
+          {/* BGM音量設定 */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-semibold text-slate-200">BGM（音楽）音量</span>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ ...settings, bgmMuted: !bgmMuted })}
+                className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800 px-3 text-xs font-semibold text-slate-200"
+              >
+                <Music className={`h-4 w-4 ${bgmMuted ? 'text-rose-400' : 'text-sky-400'}`} />
+                {bgmMuted ? 'BGM OFF' : `${Math.round(bgmVol * 100)}%`}
+              </button>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={Math.round(bgmVol * 100)}
+              onChange={(e) =>
+                onUpdateSettings({
+                  ...settings,
+                  bgmVolume: Number(e.target.value) / 100,
+                  bgmMuted: Number(e.target.value) === 0,
+                })
+              }
+              className="w-full accent-sky-400"
+            />
+          </div>
+
           {/* 演出軽減 */}
           <label className="flex items-center justify-between rounded-xl border border-slate-800 bg-slate-950/60 p-3 cursor-pointer">
             <div>
               <div className="text-sm font-semibold text-slate-200">演出・フラッシュ軽減</div>
-              <div className="text-xs text-slate-400">紙吹雪や派手な発光演出を控えめにします</div>
+              <div className="text-xs text-slate-400">紙吹雪や画面シェイクを控えめにします</div>
             </div>
             <input
               type="checkbox"
@@ -104,13 +147,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               className="h-5 w-5 accent-amber-400"
             />
           </label>
-
-          {/* PC/SP操作ガイド */}
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3 text-xs text-slate-300 space-y-1">
-            <div className="font-semibold text-amber-300">操作ガイド（PC / スマホ）</div>
-            <p>・スマホ：下部カードをタップして発動、右下のボタンでターン終了</p>
-            <p>・PC：[1]〜[6]キーで手札を使用、[Space]または[Enter]でターン終了</p>
-          </div>
 
           {/* エクスポート / インポート */}
           <div className="space-y-2 border-t border-slate-800 pt-4">
@@ -146,7 +182,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </p>
           )}
 
-          {/* 初期化 */}
           <div className="border-t border-slate-800 pt-3">
             <button
               type="button"

@@ -1,8 +1,7 @@
 import { CardDef } from '../types';
 
 /**
- * 超シンプル・直感理解できるカード定義
- * 焚き火での鍛錬（+）に対応しつつ、1行のアイコン＋数値表記を維持
+ * 超シンプル・1秒理解を守りつつ、防御・スロット・RUSHループとシナジーするカードマスター
  */
 export const CARDS: Record<string, CardDef> = {
   // ===== 基本カード =====
@@ -36,7 +35,7 @@ export const CARDS: Record<string, CardDef> = {
     shortText: '⚔️3 × 2回',
   },
 
-  // ===== 報酬・商店用カード =====
+  // ===== 汎用報酬・商店カード =====
   heavy_smash: {
     id: 'heavy_smash',
     name: '強撃',
@@ -127,6 +126,85 @@ export const CARDS: Record<string, CardDef> = {
     hits: 1,
     rushGain: 22,
     shortText: '⚔️21 ⚡+22',
+  },
+
+  // ===== 新追加：1行シンプル・ビルド特化カード（7種） =====
+  shield_bash: {
+    id: 'shield_bash',
+    name: 'シールドバッシュ',
+    cost: 1,
+    kind: 'attack',
+    rarity: 'R',
+    block: 3,
+    shieldBash: true,
+    hits: 1,
+    shortText: '🛡️+3 → ⚔️現在🛡️と同値',
+  },
+  quick_barrier: {
+    id: 'quick_barrier',
+    name: '緊急障壁',
+    cost: 0,
+    kind: 'guard',
+    rarity: 'R',
+    block: 5,
+    rushGain: 10,
+    shortText: '🛡️5 ⚡+10',
+  },
+  reach_slash: {
+    id: 'reach_slash',
+    name: '確変スラッシュ',
+    cost: 1,
+    kind: 'attack',
+    rarity: 'SR',
+    damage: 7,
+    hits: 1,
+    forceReach: true,
+    shortText: '⚔️7 🎰リーチ確定!',
+  },
+  rush_overdrive: {
+    id: 'rush_overdrive',
+    name: '覚醒オーバー',
+    cost: 2,
+    kind: 'attack',
+    rarity: 'SR',
+    damage: 17,
+    hits: 1,
+    freeDuringRush: true,
+    shortText: '⚔️17 (RUSH中AP0!)',
+  },
+  drain_blade: {
+    id: 'drain_blade',
+    name: '吸血斬り',
+    cost: 2,
+    kind: 'attack',
+    rarity: 'SR',
+    damage: 11,
+    hits: 1,
+    heal: 5,
+    shortText: '⚔️11 + 💚HP5',
+  },
+  stardust_dance: {
+    id: 'stardust_dance',
+    name: '星屑の連舞',
+    cost: 1,
+    kind: 'attack',
+    rarity: 'SR',
+    damage: 3,
+    hits: 3,
+    draw: 1,
+    shortText: '⚔️3×3 + 🃏1枚',
+  },
+  all_in_seven: {
+    id: 'all_in_seven',
+    name: 'オールイン7',
+    cost: 1,
+    kind: 'attack',
+    rarity: 'UR',
+    damage: 10,
+    hits: 1,
+    forceRed: true,
+    rushGain: 20,
+    shortText: '⚔️10 🎰赤以上確定!',
   },
 
   // ===== 相棒固有シグネチャーカード =====
@@ -297,9 +375,13 @@ export const CARDS: Record<string, CardDef> = {
   },
 };
 
-/**
- * 鍛錬（+）状態を反映したカード性能と1行テキストを返す
- */
+/** 現在の状況（RUSH中コスト0化など）を踏まえたカードの実効消費APを取得 */
+export function getEffectiveCardCost(card: CardDef, rushActive: boolean): number {
+  if (card.freeDuringRush && rushActive) return 0;
+  return card.cost;
+}
+
+/** 鍛錬（+）状態を反映したカード性能と1行テキストを返す */
 export function resolveCardDef(cardId: string, upgraded: boolean): CardDef {
   const base = CARDS[cardId] ?? CARDS.strike;
   if (!upgraded) return base;
@@ -317,12 +399,19 @@ export function resolveCardDef(cardId: string, upgraded: boolean): CardDef {
   const rsh = base.rushGain ? base.rushGain + 10 : undefined;
 
   const parts: string[] = [];
-  if (dmg) parts.push(hits > 1 ? `⚔️${dmg}×${hits}` : `⚔️${dmg}`);
-  if (blk) parts.push(`🛡️${blk}`);
+  if (base.shieldBash) {
+    parts.push(`🛡️+${blk ?? 6}→⚔️🛡️値`);
+  } else {
+    if (dmg) parts.push(hits > 1 ? `⚔️${dmg}×${hits}` : `⚔️${dmg}`);
+    if (blk) parts.push(`🛡️${blk}`);
+  }
   if (hl) parts.push(`💚${hl}`);
   if (drw) parts.push(`🃏${drw}`);
   if (ap) parts.push(`💎AP+${ap}`);
   if (rsh) parts.push(`⚡+${rsh}`);
+  if (base.forceReach) parts.push('🎰リーチ!');
+  if (base.forceRed) parts.push('🎰赤確定!');
+  if (base.freeDuringRush) parts.push('(RUSH0)');
 
   return {
     ...base,
@@ -347,6 +436,13 @@ export const REWARD_CARD_POOL = [
   'aegis_barrier',
   'meteor_nova',
   'quick_hit',
+  'shield_bash',
+  'quick_barrier',
+  'reach_slash',
+  'rush_overdrive',
+  'drain_blade',
+  'stardust_dance',
+  'all_in_seven',
 ];
 
 export const RARE_REWARD_POOL = [
@@ -354,14 +450,23 @@ export const RARE_REWARD_POOL = [
   'mana_surge',
   'aegis_barrier',
   'meteor_nova',
+  'reach_slash',
+  'rush_overdrive',
+  'drain_blade',
+  'stardust_dance',
+  'all_in_seven',
 ];
 
 export const SHOP_CARD_ITEMS: Array<{ cardId: string; price: number }> = [
+  { cardId: 'quick_barrier', price: 130 },
   { cardId: 'bash_guard', price: 140 },
+  { cardId: 'shield_bash', price: 170 },
   { cardId: 'healing_light', price: 160 },
   { cardId: 'astral_draw', price: 190 },
+  { cardId: 'reach_slash', price: 240 },
+  { cardId: 'rush_overdrive', price: 260 },
   { cardId: 'flurry', price: 280 },
   { cardId: 'aegis_barrier', price: 300 },
-  { cardId: 'mana_surge', price: 350 },
+  { cardId: 'all_in_seven', price: 420 },
   { cardId: 'meteor_nova', price: 480 },
 ];

@@ -14,12 +14,19 @@ import {
   resolveCampfireAction,
   startDungeonRun,
 } from './battle';
-import { equipKeystone, learnInspiredSkill, upgradeStarTreeNode } from './breeding';
-import { resolveCardDef } from './data/cards';
+import {
+  equipKeystone,
+  learnInspiredSkill,
+  renamePartner,
+  upgradeStarTreeNode,
+} from './breeding';
+import { getEffectiveCardCost, resolveCardDef } from './data/cards';
 import {
   createWildMonsterInstance,
   executeTwoBodyFusion,
+  releaseStockMonster,
   summonFromCompendium,
+  toggleStockMonsterLock,
 } from './fusion';
 import { createInitialSave } from './storage';
 import { ActiveRunState, DungeonTier, SaveData } from './types';
@@ -62,7 +69,8 @@ function playSingleRun(save: SaveData, tier: DungeonTier, style: PlayStyle): Act
         for (let i = 0; i < run.hand.length; i += 1) {
           const dc = run.hand[i];
           const def = resolveCardDef(dc.cardId, dc.upgraded);
-          if (def.cost > run.ap) continue;
+          const effCost = getEffectiveCardCost(def, run.rushTurnsLeft > 0);
+          if (effCost > run.ap) continue;
 
           let score = 0;
           if (style === 'reckless') {
@@ -183,8 +191,18 @@ function testFusionAndTreeMechanics(): void {
   save = learnInspiredSkill(save, 'minimalist', 0);
   assert(save.pendingSkillChoices === null, '閃き選択後にpendingがクリアされるべき');
 
+  // 5. ニックネーム変更 ＆ 控え保護ロックテスト
+  save = renamePartner(save, 'ポチタマ');
+  assert(save.partner.nickname === 'ポチタマ', 'ニックネームが変更されるべき');
+  save = toggleStockMonsterLock(save, 0);
+  assert(save.stockMonsters[0].locked === true, '控えがロックされるべき');
+  const blockedRel = releaseStockMonster(save, 0);
+  assert(blockedRel.gainedSouls === 0, 'ロック中の控えは還魂されないべき');
+  const blockedFus = executeTwoBodyFusion(save, 0, []);
+  assert(blockedFus.report === null, 'ロック中の控えは合体素材にならないべき');
+
   console.log(
-    `[単体検証OK] 二身合体20回中の警報合体事故発生: ${accidentCount}回 / 全書登録数: ${Object.keys(save.compendium).length}種`
+    `[単体検証OK] 二身合体20回中の警報合体事故発生: ${accidentCount}回 / 全書登録数: ${Object.keys(save.compendium).length}種 / ロック保護・名前変更OK`
   );
 }
 

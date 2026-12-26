@@ -131,6 +131,7 @@ export const HallOfFameModal: React.FC<HallOfFameModalProps> = ({
 
         <div className="flex justify-center py-2">
           <MonsterSprite
+            speciesId={species.id}
             family={species.family}
             stage={species.stage}
             variant={entry.variant}
@@ -251,6 +252,7 @@ export const FusionResultModal: React.FC<FusionResultModalProps> = ({
 
         <div className="flex justify-center py-2">
           <MonsterSprite
+            speciesId={sp.id}
             family={sp.family}
             stage={sp.stage}
             variant={newPartner.variant}

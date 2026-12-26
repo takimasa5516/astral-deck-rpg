@@ -5,13 +5,18 @@ import {
   rollInspirationChoices,
   syncCollectionAchievements,
 } from './breeding';
-import { RARE_REWARD_POOL, REWARD_CARD_POOL, resolveCardDef } from './data/cards';
+import {
+  getEffectiveCardCost,
+  RARE_REWARD_POOL,
+  REWARD_CARD_POOL,
+  resolveCardDef,
+} from './data/cards';
 import { DUNGEONS, ENEMIES } from './data/enemies';
+import { ALTAR_EVENTS, rollRandomAltarEventId } from './data/events';
 import { createWildMonsterInstance, MAX_STOCK_MONSTERS } from './fusion';
 import { spinEnemyActionSlot, spinPlayerActionSlot } from './slot';
 import {
   ActiveRunState,
-  AltarEventChoice,
   BattleEnemyState,
   DeckCard,
   DiceFace,
@@ -368,6 +373,12 @@ export function previewCardSummary(
   const passives = save.partner.passiveIds;
   const miniMul = passives.includes('minimalist') && run.deck.length <= 10 ? 1.22 : 1;
 
+  if (card.shieldBash) {
+    const preBlk = Math.round((card.block ?? 3) * miniMul);
+    const bashDmg = run.block + preBlk;
+    return `🛡️+${preBlk} → ⚔️${bashDmg}〜🎰`;
+  }
+
   if (!card.damage || card.damage <= 0) {
     return `${card.shortText} ×🎰`;
   }
@@ -418,14 +429,23 @@ export function playCardFromHand(
     return { run, dealtDamage: 0, gainedBlock: 0, rushTriggered: false, slotResult: null };
   }
   const card = resolveCardDef(deckCard.cardId, deckCard.upgraded);
-  if (run.ap < card.cost) {
+  const isRush = run.rushTurnsLeft > 0;
+  const effectiveCost = getEffectiveCardCost(card, isRush);
+  if (run.ap < effectiveCost) {
     return { run, dealtDamage: 0, gainedBlock: 0, rushTriggered: false, slotResult: null };
   }
 
   const passives = save.partner.passiveIds;
-  const isRush = run.rushTurnsLeft > 0;
-  const useRevenge = Boolean(run.revengeReady && passives.includes('revenge_reel'));
-  const slotResult = spinPlayerActionSlot(card.kind, save, isRush, useRevenge);
+  const useRevenge = Boolean(
+    card.forceRed || (run.revengeReady && passives.includes('revenge_reel'))
+  );
+  const slotResult = spinPlayerActionSlot(
+    card.kind,
+    save,
+    isRush,
+    useRevenge,
+    Boolean(card.forceReach)
+  );
   const slotMul = slotResult.powerMultiplier;
 
   const { baseAtk } = computePartnerStats(save);
@@ -438,24 +458,32 @@ export function playCardFromHand(
   const traitAtkMul = passives.includes('berserk_flame') ? 1.18 : 1;
   const miniMul = passives.includes('minimalist') && run.deck.length <= 10 ? 1.22 : 1;
 
+  const gainedBlock =
+    (card.block ? Math.max(1, Math.round(card.block * miniMul * slotMul)) : 0) +
+    slotResult.bonusBlock;
+  const nextBlock = run.block + gainedBlock;
+
   let enemyHp = run.enemy.hp;
   let enemyBlock = run.enemy.block;
   let totalDamageDealt = 0;
 
-  if (card.damage && card.damage > 0) {
+  const baseCardDamage = card.shieldBash ? nextBlock : (card.damage ?? 0);
+  if (baseCardDamage > 0) {
     const hits = card.hits ?? 1;
     const multiTreeMul = hits > 1 ? 1 + (save.treeLevels.fire_n2 ?? 0) * 0.07 : 1;
-    const flatAdd = Math.round((baseAtk + run.runAtkBonus + diceAtkBonus) / Math.sqrt(hits));
+    const flatAdd = card.shieldBash
+      ? 0
+      : Math.round((baseAtk + run.runAtkBonus + diceAtkBonus) / Math.sqrt(hits));
     const perHit = Math.max(
       1,
       Math.round(
-        (card.damage + flatAdd) *
+        (baseCardDamage + flatAdd) *
           rushMul *
           critMul *
           traitAtkMul *
           multiTreeMul *
-          miniMul *
-          slotMul
+          (card.shieldBash ? 1 : miniMul) *
+          (card.shieldBash ? Math.max(1, slotMul) : slotMul)
       )
     );
     for (let h = 0; h < hits; h += 1) {
@@ -476,9 +504,6 @@ export function playCardFromHand(
     hellfireTriggered = true;
   }
 
-  const gainedBlock =
-    (card.block ? Math.max(1, Math.round(card.block * miniMul * slotMul)) : 0) +
-    slotResult.bonusBlock;
   let gainedHeal = card.heal ? Math.max(1, Math.round(card.heal * slotMul)) : 0;
 
   // パッシブ「ラッキーセブン」：7️⃣（Tier 6）が1つでも出たらHP+5 ＆ 1ドロー
@@ -488,9 +513,8 @@ export function playCardFromHand(
     gainedHeal += 5;
   }
 
-  const nextBlock = run.block + gainedBlock;
   const nextHp = Math.min(run.maxHp, run.hp + gainedHeal);
-  let nextAp = run.ap - card.cost + (card.gainAp ?? 0) + slotResult.bonusAp;
+  let nextAp = run.ap - effectiveCost + (card.gainAp ?? 0) + slotResult.bonusAp;
 
   const rushUpgradeLv = save.treeLevels.star_n1 ?? 0;
   let nextRush =
@@ -798,14 +822,17 @@ export function enterRouteNode(
   }
 
   if (nodeType === 'altar') {
+    const eventId = rollRandomAltarEventId();
+    const ev = ALTAR_EVENTS[eventId] ?? ALTAR_EVENTS.blood_altar;
     return {
       rushTriggered: false,
       run: {
         ...run,
         floor: nextFloor,
+        currentAltarEventId: ev.id,
         phase: 'altar',
         routeOptions: [],
-        lastActionLog: `${nextFloor}F：古の星の祭壇を発見した。`,
+        lastActionLog: `${nextFloor}F：「${ev.title}」に遭遇した！`,
       },
     };
   }
@@ -885,24 +912,6 @@ export function resolveCampfireAction(
   };
 }
 
-export const ALTAR_CHOICES: AltarEventChoice[] = [
-  {
-    id: 'blood_power',
-    label: '🩸 血の契約（リスク＆火力）',
-    detail: '現在HPの25%（最低6）を失い、この冒険中の全攻撃威力 +2',
-  },
-  {
-    id: 'forbidden_tome',
-    label: '📖 禁断の星魔導書',
-    detail: 'HPを 8 失い、レア（SR/UR）カードをランダムに1枚獲得',
-  },
-  {
-    id: 'star_prayer',
-    label: '✨ 穏やかな祈り（安全策）',
-    detail: 'リスクなしで最大HPの20%を回復 ＆ 25Gを獲得',
-  },
-];
-
 export function resolveAltarChoice(
   run: ActiveRunState,
   choiceId: string
@@ -910,37 +919,154 @@ export function resolveAltarChoice(
   let nextHp = run.hp;
   let nextAtkBonus = run.runAtkBonus;
   let nextGold = run.earnedGold;
-  const nextDeck = [...run.deck];
+  let nextStones = run.earnedStones;
+  let nextSouls = run.earnedSouls;
+  let nextRush = run.rushGauge;
+  let nextDeck = [...run.deck];
+  const nextCaptured = [...run.capturedMonsters];
   let log = '';
 
-  if (choiceId === 'blood_power') {
-    const cost = Math.max(6, Math.round(run.hp * 0.25));
-    nextHp = Math.max(1, run.hp - cost);
-    nextAtkBonus += 2;
-    log = `🩸 HP${cost}を捧げ、この冒険中の攻撃威力が+2上昇！`;
-  } else if (choiceId === 'forbidden_tome') {
-    nextHp = Math.max(1, run.hp - 8);
-    const rareId =
-      RARE_REWARD_POOL[Math.floor(Math.random() * RARE_REWARD_POOL.length)];
-    nextDeck.push({
-      uid: `altar_${run.floor}_${Date.now()}`,
-      cardId: rareId,
-      upgraded: false,
-    });
-    log = '📖 HP8を代償にレアカードを獲得した！';
-  } else {
-    const heal = Math.max(5, Math.round(run.maxHp * 0.2));
-    nextHp = Math.min(run.maxHp, run.hp + heal);
-    nextGold += 25;
-    log = `✨ 星の祝福でHP+${heal} ＆ 25Gを獲得！`;
+  switch (choiceId) {
+    case 'blood_power': {
+      const cost = Math.max(6, Math.round(run.hp * 0.25));
+      nextHp = Math.max(1, run.hp - cost);
+      nextAtkBonus += 2;
+      log = `🩸 HP${cost}を捧げ、この冒険中の攻撃威力が+2上昇！`;
+      break;
+    }
+    case 'forbidden_tome': {
+      nextHp = Math.max(1, run.hp - 8);
+      const rareId =
+        RARE_REWARD_POOL[Math.floor(Math.random() * RARE_REWARD_POOL.length)];
+      nextDeck.push({
+        uid: `altar_${run.floor}_${Date.now()}`,
+        cardId: rareId,
+        upgraded: false,
+      });
+      log = '📖 HP8を代償にレアカードを獲得した！';
+      break;
+    }
+    case 'adopt_spirit': {
+      nextHp = Math.max(1, run.hp - 5);
+      const wild = createWildMonsterInstance(run.tier, false);
+      if (nextCaptured.length < 4) {
+        nextCaptured.push(wild);
+      }
+      log = `🥚 迷子の星霊「${wild.nickname}」が仲間に加わった！`;
+      break;
+    }
+    case 'play_together': {
+      nextRush = Math.min(99, run.rushGauge + 50);
+      nextHp = Math.min(run.maxHp, run.hp + 6);
+      log = '⚡ 星霊と遊んで覚醒ゲージ+50% ＆ HP+6回復！';
+      break;
+    }
+    case 'rest_quietly': {
+      const heal = Math.max(6, Math.round(run.maxHp * 0.25));
+      nextHp = Math.min(run.maxHp, run.hp + heal);
+      log = `💚 穏やかに休み、HPが${heal}回復した。`;
+      break;
+    }
+    case 'casino_high': {
+      if (Math.random() < 0.7) {
+        nextGold += 90;
+        const rareId =
+          RARE_REWARD_POOL[Math.floor(Math.random() * RARE_REWARD_POOL.length)];
+        nextDeck.push({
+          uid: `casino_${run.floor}_${Date.now()}`,
+          cardId: rareId,
+          upgraded: false,
+        });
+        log = '🎰 大当たり！！ +90G ＆ レアカードを獲得！';
+      } else {
+        nextHp = Math.max(1, run.hp - 7);
+        log = '⚡ ハズレ…電撃トラップでHP-7！';
+      }
+      break;
+    }
+    case 'casino_safe': {
+      nextGold += 40;
+      const cid =
+        REWARD_CARD_POOL[Math.floor(Math.random() * REWARD_CARD_POOL.length)];
+      nextDeck.push({
+        uid: `casino_s_${run.floor}_${Date.now()}`,
+        cardId: cid,
+        upgraded: false,
+      });
+      log = '🪙 堅実に +40G ＆ カード1枚を獲得！';
+      break;
+    }
+    case 'casino_skip': {
+      const heal = Math.max(5, Math.round(run.maxHp * 0.2));
+      nextHp = Math.min(run.maxHp, run.hp + heal);
+      nextRush = Math.min(99, run.rushGauge + 20);
+      log = `✨ 瞑想してHP+${heal} ＆ 覚醒+20%！`;
+      break;
+    }
+    case 'smith_double_upgrade': {
+      const candidates = shuffle(nextDeck.filter((c) => !c.upgraded)).slice(0, 2);
+      const targetSet = new Set(candidates.map((c) => c.uid));
+      nextDeck = nextDeck.map((c) =>
+        targetSet.has(c.uid) ? { ...c, upgraded: true } : c
+      );
+      log = `🔨 鍛冶師がカードを${targetSet.size}枚まとめて「＋」に鍛え上げた！`;
+      break;
+    }
+    case 'smith_trim_basic': {
+      const idx = nextDeck.findIndex(
+        (c) => !c.upgraded && (c.cardId === 'strike' || c.cardId === 'defend')
+      );
+      if (idx >= 0 && nextDeck.length > 5) {
+        nextDeck = nextDeck.filter((_, i) => i !== idx);
+        log = '🗑️ 基本カードを1枚削除し、デッキを圧縮した！';
+      } else {
+        log = '🗑️ 削除できる未強化の基本カードがなかった。';
+      }
+      break;
+    }
+    case 'smith_soup': {
+      const heal = Math.max(8, Math.round(run.maxHp * 0.3));
+      nextHp = Math.min(run.maxHp, run.hp + heal);
+      log = `🍲 特製スープでHPが${heal}回復した！`;
+      break;
+    }
+    case 'spring_stone': {
+      nextHp = Math.max(1, run.hp - 10);
+      nextStones += 1;
+      log = '💎 冷水に耐え、進化の聖石 +1個を獲得！';
+      break;
+    }
+    case 'spring_souls': {
+      nextHp = Math.max(1, run.hp - 8);
+      nextSouls += 16;
+      log = '🟣 星脈から魔導ソウル +16を獲得！';
+      break;
+    }
+    case 'spring_drink': {
+      const heal = Math.max(10, Math.round(run.maxHp * 0.38));
+      nextHp = Math.min(run.maxHp, run.hp + heal);
+      log = `💧 清らかな霊水でHPが${heal}大回復した！`;
+      break;
+    }
+    default: {
+      const heal = Math.max(5, Math.round(run.maxHp * 0.2));
+      nextHp = Math.min(run.maxHp, run.hp + heal);
+      nextGold += 25;
+      log = `✨ 星の祝福でHP+${heal} ＆ 25Gを獲得！`;
+      break;
+    }
   }
 
   const nextFloor = run.floor + 1;
   return {
     ...run,
     hp: nextHp,
+    rushGauge: nextRush,
     runAtkBonus: nextAtkBonus,
     earnedGold: nextGold,
+    earnedStones: nextStones,
+    earnedSouls: nextSouls,
+    capturedMonsters: nextCaptured,
     deck: nextDeck,
     phase: 'route',
     routeOptions: buildRouteOptions(nextFloor, run.maxFloors),

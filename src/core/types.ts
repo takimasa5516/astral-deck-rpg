@@ -1,6 +1,6 @@
 /**
  * ゲーム全体の基本型定義
- * （デュアル3連スロット ＋ 4系統星脈ツリー ＋ 相棒パッシブ ＋ ペルソナ風2身合体・合体事故・星霊全書対応）
+ * （イラスト対応・新ビルドカード・ランダムイベント5種・控えロック・BGM設定統合版）
  */
 
 export type ElementType = 'fire' | 'water' | 'star';
@@ -53,6 +53,7 @@ export interface MonsterSpecies {
   name: string;
   title: string;
   description: string;
+  unlockHint?: string;
   baseHp: number;
   baseAtk: number;
   nextEvolutionId?: string;
@@ -65,7 +66,6 @@ export interface MonsterSpecies {
   unlockCostGold?: number;
 }
 
-/** 相棒・控えストック・星霊全書で共通のモンスター個体データ */
 export interface MonsterInstance {
   instanceId: string;
   speciesId: string;
@@ -78,6 +78,7 @@ export interface MonsterInstance {
   bonusAtk: number;
   variant: VariantColor;
   passiveIds: string[];
+  locked?: boolean;
 }
 
 export type CardKind = 'attack' | 'guard' | 'skill';
@@ -95,6 +96,14 @@ export interface CardDef {
   draw?: number;
   gainAp?: number;
   rushGain?: number;
+  /** 現在のシールド値（このカードで得る分を含む）と同値のダメージを与える */
+  shieldBash?: boolean;
+  /** このカードのスロット抽選で必ずリーチ（ペア）以上になる */
+  forceReach?: boolean;
+  /** このカードのスロット抽選で必ず赤ティア以上になる */
+  forceRed?: boolean;
+  /** 覚醒RUSH中は消費APが0になる */
+  freeDuringRush?: boolean;
   shortText: string;
 }
 
@@ -175,6 +184,8 @@ export interface EnemySlotSpinResult {
 export interface GameSettings {
   volume: number;
   muted: boolean;
+  bgmVolume?: number;
+  bgmMuted?: boolean;
   reducedMotion: boolean;
   speedMultiplier: 1 | 1.5 | 2;
   hyperSlotSpeed?: boolean;
@@ -244,6 +255,13 @@ export interface AltarEventChoice {
   detail: string;
 }
 
+export interface AltarEventDef {
+  id: string;
+  title: string;
+  description: string;
+  choices: AltarEventChoice[];
+}
+
 export interface ActiveRunState {
   tier: DungeonTier;
   abyssLevel: number;
@@ -258,16 +276,12 @@ export interface ActiveRunState {
   rushTurnsLeft: number;
   turn: number;
   runAtkBonus: number;
-  /** リベンジリール用フラグ（前カードで灰0が出たら次カード赤以上確定） */
   revengeReady?: boolean;
-  /** 金色の余韻用フラグ（そのターン金以上が出たらターン終了時シールド+5） */
   goldenEchoActive?: boolean;
-  /** 1ターン中のカード使用枚数カウント */
   cardsPlayedThisTurn: number;
-  /** この冒険中に捕獲した野生星霊リスト */
   capturedMonsters: MonsterInstance[];
-  /** エリートまたはボスを倒したか（帰還時の合体警報トリガー） */
   triggeredAlarmInRun?: boolean;
+  currentAltarEventId?: string;
   deck: DeckCard[];
   drawPile: DeckCard[];
   hand: DeckCard[];

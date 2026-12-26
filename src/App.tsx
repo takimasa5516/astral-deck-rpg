@@ -1,5 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Settings, Volume2, VolumeX, Sparkles, ScrollText } from 'lucide-react';
+import {
+  Settings,
+  Volume2,
+  VolumeX,
+  Music,
+  Sparkles,
+  ScrollText,
+  HelpCircle,
+} from 'lucide-react';
 import {
   CampfireAction,
   chooseRewardAndShowRoutes,
@@ -15,6 +23,7 @@ import {
   equipKeystone,
   evolvePartner,
   learnInspiredSkill,
+  renamePartner,
   upgradeStarTreeNode,
 } from './core/breeding';
 import {
@@ -24,6 +33,7 @@ import {
   registerToCompendium,
   releaseStockMonster,
   summonFromCompendium,
+  toggleStockMonsterLock,
 } from './core/fusion';
 import {
   importSaveJson,
@@ -48,12 +58,14 @@ import {
   HallOfFameModal,
   PrologueModal,
 } from './components/StoryModals';
+import { TutorialModal } from './components/TutorialModal';
 import { soundEngine } from './utils/audio';
 
 export const App: React.FC = () => {
   const [save, setSave] = useState<SaveData>(() => loadSave());
   const [showSettings, setShowSettings] = useState(false);
   const [showPrologue, setShowPrologue] = useState<boolean>(() => !loadSave().prologueSeen);
+  const [showTutorial, setShowTutorial] = useState(false);
   const [ceremonyEntry, setCeremonyEntry] = useState<HallOfFameEntry | null>(null);
   const [fusionReport, setFusionReport] = useState<FusionResultReport | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
@@ -65,10 +77,38 @@ export const App: React.FC = () => {
     perfectBreak?: boolean;
   } | null>(null);
 
+  // セーブ自動保存 ＆ サウンド・BGMモード自動切替
   useEffect(() => {
     writeSave(save);
-    soundEngine.setSettings(save.settings.volume, save.settings.muted);
+    soundEngine.setSettings(
+      save.settings.volume,
+      save.settings.muted,
+      save.settings.bgmVolume ?? 0.28,
+      Boolean(save.settings.bgmMuted)
+    );
+
+    if (!save.activeRun) {
+      soundEngine.setBgmMode('base');
+    } else if (
+      save.activeRun.enemy.isBoss ||
+      save.activeRun.enemy.isElite ||
+      save.activeRun.rushTurnsLeft > 0
+    ) {
+      soundEngine.setBgmMode('boss');
+    } else {
+      soundEngine.setBgmMode('battle');
+    }
   }, [save]);
+
+  // 画面初回タップでブラウザのWeb Audioロックを解除しBGMを開始
+  useEffect(() => {
+    const unlock = () => {
+      soundEngine.unlockAudio();
+      window.removeEventListener('pointerdown', unlock);
+    };
+    window.addEventListener('pointerdown', unlock);
+    return () => window.removeEventListener('pointerdown', unlock);
+  }, []);
 
   const showNotice = (msg: string) => {
     if (!msg) return;
@@ -80,8 +120,29 @@ export const App: React.FC = () => {
 
   const handleClosePrologue = () => {
     soundEngine.play('tap');
+    const firstTimeTutorial = !save.tutorialDone;
     setShowPrologue(false);
     setSave((prev) => ({ ...prev, prologueSeen: true }));
+    // 初回プレイ時はプロローグ読了後に続けて図解チュートリアルを案内！
+    if (firstTimeTutorial) {
+      setShowTutorial(true);
+    }
+  };
+
+  const handleCompleteOrCloseTutorial = () => {
+    setShowTutorial(false);
+    if (!save.tutorialDone) {
+      soundEngine.play('evolve');
+      setSave((prev) => ({
+        ...prev,
+        gold: prev.gold + 100,
+        stones: prev.stones + 1,
+        tutorialDone: true,
+      }));
+      showNotice('🎁 チュートリアル完了報酬（+100G ＆ 進化の聖石+1）を受け取りました！');
+    } else {
+      soundEngine.play('tap');
+    }
   };
 
   const handleUpdateSettings = (next: GameSettings) => {
@@ -184,7 +245,7 @@ export const App: React.FC = () => {
   };
 
   const handleAltarChoice = (choiceId: string) => {
-    soundEngine.play(choiceId === 'star_prayer' ? 'heal' : 'card');
+    soundEngine.play('card');
     setSave((prev) => {
       if (!prev.activeRun) return prev;
       return {
@@ -219,12 +280,18 @@ export const App: React.FC = () => {
     });
   };
 
-  // ===== 育成・閃き・合体・全書・ツリー・商店 =====
+  // ===== 育成・名前変更・閃き・合体・全書・ロック・ツリー・商店 =====
   const handleEvolve = () => {
     const res = evolvePartner(save);
     soundEngine.play(res.mutated ? 'rush' : 'evolve');
     setSave(res.save);
     showNotice(res.summary);
+  };
+
+  const handleRenamePartner = (newName: string) => {
+    soundEngine.play('tap');
+    setSave((prev) => renamePartner(prev, newName));
+    showNotice(`✏️ 相棒の名前を「${newName}」に変更しました！`);
   };
 
   const handleLearnInspiredSkill = (skillId: string | null, replaceIdx?: number) => {
@@ -274,6 +341,11 @@ export const App: React.FC = () => {
       };
     });
     showNotice(`🔄 「${target.nickname}」をメイン相棒に設定しました`);
+  };
+
+  const handleToggleLockStock = (stockIndex: number) => {
+    soundEngine.play('tap');
+    setSave((prev) => toggleStockMonsterLock(prev, stockIndex));
   };
 
   const handleReleaseStock = (stockIndex: number) => {
@@ -351,37 +423,47 @@ export const App: React.FC = () => {
     }));
   };
 
-  const handleCompleteTutorial = () => {
-    soundEngine.play('heal');
-    setSave((prev) => ({
-      ...prev,
-      gold: prev.gold + 50,
-      tutorialDone: true,
-    }));
-  };
+  const bgmMuted = Boolean(save.settings.bgmMuted);
 
   return (
     <div className="mx-auto flex min-h-[100dvh] max-w-[660px] flex-col border-x border-slate-800/70 bg-[#0d1620]/95 shadow-2xl">
       {/* トップバー */}
-      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-950/90 px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <Sparkles className="h-5 w-5 text-amber-400" />
-          <h1 className="text-sm font-black tracking-wide text-slate-100">
+      <header className="flex items-center justify-between border-b border-slate-800 bg-slate-950/90 px-3.5 py-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Sparkles className="h-4 w-4 text-amber-400 shrink-0" />
+          <h1 className="text-sm font-black tracking-wide text-slate-100 truncate">
             星詠みの魔導盤
           </h1>
           {save.records.isMasterAchieved && (
-            <span className="rounded-full bg-amber-400/20 border border-amber-300/50 px-2 py-0.5 text-[10px] font-black text-amber-200">
+            <span className="shrink-0 rounded-full bg-amber-400/20 border border-amber-300/50 px-2 py-0.5 text-[10px] font-black text-amber-200">
               👑 MASTER
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => setShowPrologue(true)}
-            className="min-h-[40px] inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900 px-2.5 text-xs font-bold text-slate-300 hover:text-white"
+            onClick={() => {
+              soundEngine.play('tap');
+              setShowTutorial(true);
+            }}
+            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900 px-2 text-xs font-bold text-emerald-300 hover:text-white"
+            aria-label="遊び方ガイド"
+            title="図解遊び方チュートリアル"
+          >
+            <HelpCircle className="h-4 w-4" />
+            <span className="hidden sm:inline">遊び方</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.play('tap');
+              setShowPrologue(true);
+            }}
+            className="min-h-[38px] inline-flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-900 px-2 text-xs font-bold text-slate-300 hover:text-white"
             aria-label="物語を見る"
+            title="物語のプロローグ"
           >
             <ScrollText className="h-4 w-4 text-amber-300" />
             <span className="hidden sm:inline">物語</span>
@@ -389,10 +471,22 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() =>
+              handleUpdateSettings({ ...save.settings, bgmMuted: !bgmMuted })
+            }
+            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:text-white"
+            aria-label="BGM切替"
+            title={bgmMuted ? 'BGM ONにする' : 'BGM OFFにする'}
+          >
+            <Music className={`h-4 w-4 ${bgmMuted ? 'text-slate-500' : 'text-sky-400'}`} />
+          </button>
+          <button
+            type="button"
+            onClick={() =>
               handleUpdateSettings({ ...save.settings, muted: !save.settings.muted })
             }
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:text-white"
-            aria-label="ミュート切替"
+            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:text-white"
+            aria-label="SEミュート切替"
+            title="効果音ミュート切替"
           >
             {save.settings.muted ? (
               <VolumeX className="h-4 w-4 text-rose-400" />
@@ -403,7 +497,7 @@ export const App: React.FC = () => {
           <button
             type="button"
             onClick={() => setShowSettings(true)}
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:text-white"
+            className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-slate-800 bg-slate-900 text-slate-300 hover:text-white"
             aria-label="設定"
           >
             <Settings className="h-4 w-4" />
@@ -447,11 +541,13 @@ export const App: React.FC = () => {
               setSave((prev) => ({ ...prev, selectedAbyssLevel: lv }))
             }
             onEvolve={handleEvolve}
+            onRenamePartner={handleRenamePartner}
             onLearnInspiredSkill={handleLearnInspiredSkill}
             onExecuteFusion={handleExecuteFusion}
             onRegisterPartnerToCompendium={handleRegisterPartnerToCompendium}
             onSummonFromCompendium={handleSummonFromCompendium}
             onSwapPartnerWithStock={handleSwapPartnerWithStock}
+            onToggleLockStock={handleToggleLockStock}
             onReleaseStock={handleReleaseStock}
             onUpgradeTreeNode={handleUpgradeTreeNode}
             onEquipKeystone={handleEquipKeystone}
@@ -459,12 +555,22 @@ export const App: React.FC = () => {
             onBuyFusionAlarm={handleBuyFusionAlarm}
             onBuyStone={handleBuyStone}
             onBuyCard={handleBuyCard}
-            onCompleteTutorial={handleCompleteTutorial}
+            onOpenTutorial={() => {
+              soundEngine.play('tap');
+              setShowTutorial(true);
+            }}
           />
         )}
       </main>
 
       {showPrologue && <PrologueModal onClose={handleClosePrologue} />}
+
+      {showTutorial && (
+        <TutorialModal
+          isFirstTimeRewardAvailable={!save.tutorialDone}
+          onCompleteOrClose={handleCompleteOrCloseTutorial}
+        />
+      )}
 
       {fusionReport && (
         <FusionResultModal

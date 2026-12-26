@@ -4,13 +4,15 @@ import {
   Sparkles,
   ShoppingBag,
   ArrowUpCircle,
-  CheckCircle2,
   Lock,
   Crown,
   Lightbulb,
   GitMerge,
   Network,
   AlertTriangle,
+  Pencil,
+  Check,
+  HelpCircle,
 } from 'lucide-react';
 import { CARDS, SHOP_CARD_ITEMS } from '../core/data/cards';
 import { DUNGEONS } from '../core/data/enemies';
@@ -35,11 +37,13 @@ interface BaseViewProps {
   onStartRun: (tier: DungeonTier, abyssLevel: number) => void;
   onChangeAbyssLevel: (lv: number) => void;
   onEvolve: () => void;
+  onRenamePartner: (newName: string) => void;
   onLearnInspiredSkill: (skillId: string | null, replaceIdx?: number) => void;
   onExecuteFusion: (stockIndex: number, selectedPassiveIds: string[]) => void;
   onRegisterPartnerToCompendium: () => void;
   onSummonFromCompendium: (speciesId: string) => void;
   onSwapPartnerWithStock: (stockIndex: number) => void;
+  onToggleLockStock: (stockIndex: number) => void;
   onReleaseStock: (stockIndex: number) => void;
   onUpgradeTreeNode: (nodeId: string) => void;
   onEquipKeystone: (keystoneId: string | null) => void;
@@ -47,7 +51,7 @@ interface BaseViewProps {
   onBuyFusionAlarm: () => void;
   onBuyStone: () => void;
   onBuyCard: (cardId: string, price: number) => void;
-  onCompleteTutorial: () => void;
+  onOpenTutorial: () => void;
 }
 
 export const BaseView: React.FC<BaseViewProps> = ({
@@ -55,11 +59,13 @@ export const BaseView: React.FC<BaseViewProps> = ({
   onStartRun,
   onChangeAbyssLevel,
   onEvolve,
+  onRenamePartner,
   onLearnInspiredSkill,
   onExecuteFusion,
   onRegisterPartnerToCompendium,
   onSummonFromCompendium,
   onSwapPartnerWithStock,
+  onToggleLockStock,
   onReleaseStock,
   onUpgradeTreeNode,
   onEquipKeystone,
@@ -67,11 +73,14 @@ export const BaseView: React.FC<BaseViewProps> = ({
   onBuyFusionAlarm,
   onBuyStone,
   onBuyCard,
-  onCompleteTutorial,
+  onOpenTutorial,
 }) => {
   const [tab, setTab] = useState<BaseTab>('adventure');
   const [replaceSlotIdx, setReplaceSlotIdx] = useState<number>(0);
   const [shopSubTab, setShopSubTab] = useState<'shop' | 'codex'>('shop');
+  const [editingName, setEditingName] = useState(false);
+  const [nameDraft, setNameDraft] = useState(save.partner.nickname);
+  const [selectedCodexId, setSelectedCodexId] = useState<string | null>(null);
 
   const { species, maxHp, baseAtk } = computePartnerStats(save);
   const nextExp = expForNextLevel(save.partner.level);
@@ -84,6 +93,18 @@ export const BaseView: React.FC<BaseViewProps> = ({
   const hasPendingInspiration = Boolean(
     save.pendingSkillChoices && save.pendingSkillChoices.length > 0
   );
+
+  const handleSaveName = () => {
+    if (nameDraft.trim()) {
+      onRenamePartner(nameDraft.trim());
+    }
+    setEditingName(false);
+  };
+
+  const inspectedSpecies = selectedCodexId ? MONSTER_SPECIES[selectedCodexId] : null;
+  const inspectedFound = inspectedSpecies
+    ? save.records.discoveredSpeciesIds.includes(inspectedSpecies.id)
+    : false;
 
   return (
     <div className="flex flex-1 flex-col justify-between">
@@ -135,7 +156,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
           </div>
         </div>
 
-        {/* 拠点準備アラート（閃き待機 or 合体警報） */}
+        {/* 拠点準備アラート */}
         {(hasPendingInspiration || save.fusionAlarm) && tab === 'adventure' && (
           <div className="grid gap-2">
             {hasPendingInspiration && (
@@ -175,34 +196,37 @@ export const BaseView: React.FC<BaseViewProps> = ({
         {tab === 'adventure' && (
           <div className="space-y-3">
             {!save.tutorialDone && (
-              <div className="rounded-2xl border border-emerald-400/40 bg-emerald-950/25 p-3.5 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-black text-emerald-300">🧙‍♀️ 星詠みの初心者ガイド</span>
-                  <button
-                    type="button"
-                    onClick={onCompleteTutorial}
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1 text-xs font-black text-slate-950"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    受け取る (+50G)
-                  </button>
+              <button
+                type="button"
+                onClick={onOpenTutorial}
+                className="flex w-full items-center justify-between rounded-2xl border border-emerald-400/50 bg-emerald-950/35 p-3.5 text-left"
+              >
+                <div className="flex items-center gap-2.5">
+                  <HelpCircle className="h-6 w-6 text-emerald-300 shrink-0" />
+                  <div>
+                    <div className="text-xs font-black text-emerald-200">
+                      🎁 初めての方へ：図解遊び方ガイド（完了で +100G ＆ 聖石+1）
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      デュアルスロット・二身合体・焚き火のコツを1分でチェック！
+                    </div>
+                  </div>
                 </div>
-                <p className="text-xs leading-relaxed text-slate-200">
-                  ・バトルは<b>プレイヤー＆敵のデュアル3連スロット</b>！敵予告を見て攻防を判断！
-                  <br />
-                  ・出撃前に<b>「🔮合体」</b>でパッシブ継承（⚠️合体事故で大化け！）や<b>「🌟星脈」</b>でツリーを強化しよう！
-                </p>
-              </div>
+                <span className="shrink-0 rounded-lg bg-emerald-400 px-2.5 py-1 text-xs font-black text-slate-950">
+                  開く
+                </span>
+              </button>
             )}
 
             {/* 出撃相棒ビルドサマリー */}
             <div className="rounded-2xl border border-slate-800 bg-slate-900/85 p-3.5 space-y-2.5">
               <div className="flex items-center gap-3">
                 <MonsterSprite
+                  speciesId={species.id}
                   family={species.family}
                   stage={species.stage}
                   variant={save.partner.variant}
-                  size={74}
+                  size={78}
                 />
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -229,7 +253,6 @@ export const BaseView: React.FC<BaseViewProps> = ({
                 </div>
               </div>
 
-              {/* 装備中の★核心スキル ＆ 相棒パッシブ一覧 */}
               <div className="flex flex-wrap gap-1.5 border-t border-slate-800 pt-2">
                 {activeKeystone ? (
                   <span
@@ -354,10 +377,9 @@ export const BaseView: React.FC<BaseViewProps> = ({
           </div>
         )}
 
-        {/* ===== タブ2: 育成・進化・レベルアップ閃き ===== */}
+        {/* ===== タブ2: 育成・進化・名前変更・レベルアップ閃き ===== */}
         {tab === 'nurture' && (
           <div className="space-y-3">
-            {/* 💡 レベルアップ閃き3択パネル */}
             {hasPendingInspiration && save.pendingSkillChoices && (
               <div className="rounded-2xl border-2 border-amber-300 bg-gradient-to-b from-amber-950/55 to-slate-900 p-4 space-y-3 shadow-lg">
                 <div className="flex items-center gap-2 text-sm font-black text-amber-200">
@@ -424,26 +446,63 @@ export const BaseView: React.FC<BaseViewProps> = ({
               </div>
             )}
 
-            {/* 相棒詳細・所持パッシブ・段階進化 */}
             <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 space-y-3">
               <div className="flex items-center gap-3">
                 <MonsterSprite
+                  speciesId={species.id}
                   family={species.family}
                   stage={species.stage}
                   variant={save.partner.variant}
-                  size={84}
+                  size={88}
                 />
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className="text-lg font-black text-white">{save.partner.nickname}</span>
-                    <span className="text-xs font-bold text-amber-300">
-                      Lv.{save.partner.level}
-                    </span>
-                    <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${variantInfo.badgeColor}`}>
-                      {variantInfo.label}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-400">{species.description}</p>
+                  {editingName ? (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        maxLength={14}
+                        value={nameDraft}
+                        onChange={(e) => setNameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') handleSaveName();
+                        }}
+                        className="w-full rounded-lg border border-amber-400 bg-slate-950 px-2.5 py-1 text-sm font-bold text-white focus:outline-none"
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        onClick={handleSaveName}
+                        className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg bg-amber-400 text-slate-950"
+                        aria-label="名前を保存"
+                      >
+                        <Check className="h-4 w-4" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-lg font-black text-white">{save.partner.nickname}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNameDraft(save.partner.nickname);
+                          setEditingName(true);
+                        }}
+                        className="inline-flex items-center gap-0.5 rounded-md border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 hover:text-white"
+                        title="ニックネームを変更"
+                      >
+                        <Pencil className="h-3 w-3" />
+                        名前
+                      </button>
+                      <span className="text-xs font-bold text-amber-300">
+                        Lv.{save.partner.level}
+                      </span>
+                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${variantInfo.badgeColor}`}>
+                        {variantInfo.label}
+                      </span>
+                    </div>
+                  )}
+
+                  <p className="mt-1 text-xs text-slate-400">{species.description}</p>
                   <div className="mt-2">
                     <div className="flex justify-between text-[11px] text-slate-400">
                       <span>EXP（3の倍数Lv到達でパッシブ閃き！）</span>
@@ -463,7 +522,6 @@ export const BaseView: React.FC<BaseViewProps> = ({
                 </div>
               </div>
 
-              {/* 所持パッシブスキル枠 */}
               <div className="rounded-xl border border-purple-500/30 bg-purple-950/20 p-3 space-y-1.5">
                 <div className="flex items-center justify-between text-xs font-bold text-purple-200">
                   <span>所持パッシブスキル</span>
@@ -497,7 +555,6 @@ export const BaseView: React.FC<BaseViewProps> = ({
                 )}
               </div>
 
-              {/* 相棒ダイスの出目 */}
               <div>
                 <div className="text-xs font-bold text-slate-300 mb-1.5">ターン開始支援ダイス</div>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -512,15 +569,24 @@ export const BaseView: React.FC<BaseViewProps> = ({
                 </div>
               </div>
 
-              {/* 進化パネル */}
               {species.nextEvolutionId && evolveInfo.nextSpecies ? (
                 <div className="rounded-xl border border-cyan-500/40 bg-cyan-950/20 p-3 space-y-2">
-                  <div className="text-xs font-bold text-cyan-200">
-                    次の進化先：{evolveInfo.nextSpecies.name}（{evolveInfo.nextSpecies.title}）
-                  </div>
-                  <div className="text-[11px] text-slate-300">
-                    必要条件：Lv.{species.evolveReqLevel} / 聖石 {species.evolveCostStones}個 /{' '}
-                    {species.evolveCostGold}G
+                  <div className="flex items-center gap-2.5">
+                    <MonsterSprite
+                      speciesId={evolveInfo.nextSpecies.id}
+                      family={evolveInfo.nextSpecies.family}
+                      stage={evolveInfo.nextSpecies.stage}
+                      size={48}
+                    />
+                    <div>
+                      <div className="text-xs font-bold text-cyan-200">
+                        次の進化先：{evolveInfo.nextSpecies.name}（{evolveInfo.nextSpecies.title}）
+                      </div>
+                      <div className="text-[11px] text-slate-300">
+                        必要条件：Lv.{species.evolveReqLevel} / 聖石 {species.evolveCostStones}個 /{' '}
+                        {species.evolveCostGold}G
+                      </div>
+                    </div>
                   </div>
                   <button
                     type="button"
@@ -553,6 +619,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
             onRegisterPartnerToCompendium={onRegisterPartnerToCompendium}
             onSummonFromCompendium={onSummonFromCompendium}
             onSwapPartnerWithStock={onSwapPartnerWithStock}
+            onToggleLockStock={onToggleLockStock}
             onReleaseStock={onReleaseStock}
           />
         )}
@@ -566,7 +633,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
           />
         )}
 
-        {/* ===== タブ5: 商店 ＆ 大図鑑・殿堂入り ===== */}
+        {/* ===== タブ5: 商店 ＆ 大図鑑（解放ヒント付き）・殿堂入り ===== */}
         {tab === 'shop_codex' && (
           <div className="space-y-3">
             <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-800 bg-slate-950/80 p-1">
@@ -592,7 +659,6 @@ export const BaseView: React.FC<BaseViewProps> = ({
 
             {shopSubTab === 'shop' ? (
               <div className="space-y-3">
-                {/* 野生星霊との新規契約（合体素材補充） */}
                 <div className="rounded-2xl border border-purple-400/40 bg-slate-900/90 p-4 flex items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-black text-purple-200">
@@ -619,7 +685,6 @@ export const BaseView: React.FC<BaseViewProps> = ({
                   </button>
                 </div>
 
-                {/* 合体警報の香 */}
                 <div className="rounded-2xl border border-rose-400/40 bg-slate-900/90 p-4 flex items-center justify-between gap-2">
                   <div>
                     <div className="text-sm font-black text-rose-200">
@@ -649,7 +714,6 @@ export const BaseView: React.FC<BaseViewProps> = ({
                   )}
                 </div>
 
-                {/* 進化の聖石 */}
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 flex items-center justify-between">
                   <div>
                     <div className="text-sm font-black text-cyan-200">💎 進化の聖石 ×1</div>
@@ -669,7 +733,6 @@ export const BaseView: React.FC<BaseViewProps> = ({
                   </button>
                 </div>
 
-                {/* 初期デッキ追加カード */}
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 space-y-2.5">
                   <h2 className="text-sm font-black text-emerald-200">
                     🃏 初期デッキ追加カード（永続）
@@ -714,6 +777,86 @@ export const BaseView: React.FC<BaseViewProps> = ({
               </div>
             ) : (
               <div className="space-y-3">
+                {/* 全14種モンスター大図鑑（タップで詳細・未発見ヒント表示！） */}
+                <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-black text-slate-200">
+                      📖 星霊大図鑑 ({save.records.discoveredSpeciesIds.length}/
+                      {Object.keys(MONSTER_SPECIES).length})
+                    </h2>
+                    <span className="text-[11px] text-purple-300 font-bold">
+                      スキル {save.records.discoveredPassiveIds.length}/
+                      {Object.keys(PASSIVE_SKILLS).length}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    ※アイコンをタップすると詳細や未発見星霊の「💡解放ヒント」を確認できます
+                  </div>
+
+                  {inspectedSpecies && (
+                    <div className="rounded-xl border border-amber-400/50 bg-slate-950/90 p-3 text-xs space-y-1">
+                      <div className="font-black text-amber-200">
+                        {inspectedFound
+                          ? `${inspectedSpecies.name}（${inspectedSpecies.title}）`
+                          : '🔒 未発見の星霊（解放ヒント）'}
+                      </div>
+                      <p className="text-slate-200">
+                        {inspectedFound
+                          ? inspectedSpecies.description
+                          : `💡 ヒント：${inspectedSpecies.unlockHint ?? '進化や二身合体を試してみよう'}`}
+                      </p>
+                      {inspectedFound && (
+                        <div className="text-[11px] text-slate-400">
+                          入手経路：{inspectedSpecies.unlockHint}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-3 gap-2">
+                    {Object.values(MONSTER_SPECIES).map((sp) => {
+                      const found = save.records.discoveredSpeciesIds.includes(sp.id);
+                      const selected = selectedCodexId === sp.id;
+                      return (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() => setSelectedCodexId(sp.id)}
+                          className={`flex flex-col items-center rounded-xl border p-2 text-center transition ${
+                            selected
+                              ? 'border-amber-300 bg-amber-950/30'
+                              : found
+                                ? sp.isAccidentExclusive
+                                  ? 'border-rose-400/70 bg-rose-950/30'
+                                  : sp.isMutantSpecies || sp.isFusionExclusive
+                                    ? 'border-purple-400/60 bg-purple-950/30'
+                                    : 'border-slate-700 bg-slate-950/70'
+                                : 'border-slate-800/80 bg-slate-950/40'
+                          }`}
+                        >
+                          <div className={found ? '' : 'brightness-0 opacity-45'}>
+                            <MonsterSprite
+                              speciesId={sp.id}
+                              family={sp.family}
+                              stage={sp.stage}
+                              size={52}
+                            />
+                          </div>
+                          <div className="mt-1 text-[10px] font-bold text-slate-200 truncate w-full">
+                            {found
+                              ? sp.name
+                              : sp.isAccidentExclusive
+                                ? '【事故幻種】？'
+                                : sp.isFusionExclusive
+                                  ? '【合体限定】？'
+                                  : '？？？'}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* 称号・星紋章 */}
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 space-y-2.5">
                   <h2 className="text-sm font-black text-amber-200">
@@ -758,10 +901,11 @@ export const BaseView: React.FC<BaseViewProps> = ({
                             className="flex items-center gap-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-xs"
                           >
                             <MonsterSprite
+                              speciesId={sp.id}
                               family={sp.family}
                               stage={sp.stage}
                               variant={h.variant}
-                              size={40}
+                              size={42}
                             />
                             <div className="min-w-0 flex-1">
                               <div className="font-bold text-amber-200 truncate">{h.title}</div>
@@ -776,50 +920,6 @@ export const BaseView: React.FC<BaseViewProps> = ({
                     </div>
                   </div>
                 )}
-
-                {/* 全14種モンスター大図鑑 */}
-                <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-black text-slate-200">
-                      📖 星霊大図鑑 ({save.records.discoveredSpeciesIds.length}/
-                      {Object.keys(MONSTER_SPECIES).length})
-                    </h2>
-                    <span className="text-[11px] text-purple-300 font-bold">
-                      スキル {save.records.discoveredPassiveIds.length}/
-                      {Object.keys(PASSIVE_SKILLS).length}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    {Object.values(MONSTER_SPECIES).map((sp) => {
-                      const found = save.records.discoveredSpeciesIds.includes(sp.id);
-                      return (
-                        <div
-                          key={sp.id}
-                          className={`flex flex-col items-center rounded-xl border p-2 text-center ${
-                            found
-                              ? sp.isAccidentExclusive
-                                ? 'border-rose-400/70 bg-rose-950/30'
-                                : sp.isMutantSpecies || sp.isFusionExclusive
-                                  ? 'border-purple-400/60 bg-purple-950/30'
-                                  : 'border-slate-700 bg-slate-950/70'
-                              : 'border-slate-800/60 bg-slate-950/30 opacity-40'
-                          }`}
-                        >
-                          <MonsterSprite family={sp.family} stage={sp.stage} size={46} />
-                          <div className="mt-1 text-[10px] font-bold text-slate-200 truncate w-full">
-                            {found
-                              ? sp.name
-                              : sp.isAccidentExclusive
-                                ? '【事故幻種】？'
-                                : sp.isFusionExclusive
-                                  ? '【合体限定】？'
-                                  : '？？？'}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
 
                 {/* 通算レコード */}
                 <div className="rounded-2xl border border-slate-800 bg-slate-900/90 p-4 text-xs text-slate-300 grid grid-cols-2 gap-2">
@@ -836,7 +936,7 @@ export const BaseView: React.FC<BaseViewProps> = ({
         )}
       </div>
 
-      {/* 下部5タブ固定ナビゲーション（PC/SP片手最適化） */}
+      {/* 下部5タブ固定ナビゲーション */}
       <nav
         className="grid grid-cols-5 border-t border-slate-800 bg-slate-950/95 safe-bottom"
         aria-label="拠点メニュー"
