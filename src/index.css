@@ -1,0 +1,145 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  min-height: 100dvh;
+  background: radial-gradient(ellipse at top, #17273b 0%, #0b1218 65%);
+  color: #f1f5f9;
+  overscroll-behavior-y: contain;
+}
+
+button,
+[role='button'],
+select,
+input {
+  touch-action: manipulation;
+}
+
+.safe-bottom {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+
+/* 覚醒RUSH時の枠発光 */
+@keyframes rushPulse {
+  0%, 100% {
+    box-shadow: 0 0 18px rgba(251, 191, 36, 0.4), inset 0 0 14px rgba(251, 191, 36, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 34px rgba(244, 114, 182, 0.7), inset 0 0 24px rgba(251, 191, 36, 0.4);
+  }
+}
+
+.rush-glow {
+  animation: rushPulse 1.2s ease-in-out infinite;
+}
+
+/* ドパガキ仕様：ドラム高速縦回転ストリップ */
+@keyframes drumSpinBlur {
+  0% {
+    transform: translateY(0%);
+    filter: blur(0.8px);
+  }
+  100% {
+    transform: translateY(-50%);
+    filter: blur(1.4px);
+  }
+}
+
+.animate-drum-spin {
+  animation: drumSpinBlur 0.14s linear infinite;
+}
+
+/* リール停止時のバウンス衝撃 */
+@keyframes reelLandPop {
+  0% {
+    transform: translateY(-10px) scale(1.08);
+  }
+  55% {
+    transform: translateY(3px) scale(0.97);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-reel-land {
+  animation: reelLandPop 0.18s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 虹ティア（Tier 6 / 777）の極彩ネオン発光 */
+@keyframes rainbowShift {
+  0% {
+    background-position: 0% 50%;
+    box-shadow: 0 0 16px rgba(250, 204, 21, 0.75);
+  }
+  50% {
+    background-position: 100% 50%;
+    box-shadow: 0 0 22px rgba(236, 72, 153, 0.85);
+  }
+  100% {
+    background-position: 0% 50%;
+    box-shadow: 0 0 16px rgba(56, 189, 248, 0.75);
+  }
+}
+
+.tier-rainbow-bg {
+  background: linear-gradient(125deg, #f59e0b, #ec4899, #8b5cf6, #06b6d4, #10b981, #f59e0b);
+  background-size: 260% 260%;
+  animation: rainbowShift 1.6s linear infinite;
+}
+
+/* 大当たり時の画面シェイク */
+@keyframes impactShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  20% { transform: translate3d(-5px, 3px, 0); }
+  40% { transform: translate3d(5px, -4px, 0); }
+  60% { transform: translate3d(-4px, -2px, 0); }
+  80% { transform: translate3d(4px, 3px, 0); }
+}
+
+.animate-impact-shake {
+  animation: impactShake 0.34s ease-out;
+}
+
+/* 特大ダメージポップアップ */
+@keyframes dopaminePop {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 10px) scale(0.6);
+  }
+  22% {
+    opacity: 1;
+    transform: translate(-50%, -6px) scale(1.22);
+  }
+  40% {
+    transform: translate(-50%, -10px) scale(1.0);
+  }
+  80% {
+    opacity: 1;
+    transform: translate(-50%, -18px) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -32px) scale(0.92);
+  }
+}
+
+.animate-dopamine-pop {
+  animation: dopaminePop 0.95s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
